@@ -100,6 +100,11 @@ jobs:
       - name: Check out repository
         uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install Docker CLI
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends docker-cli
+
       - name: Set up QEMU
         uses: https://github.com/docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 

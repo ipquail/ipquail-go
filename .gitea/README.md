@@ -7,9 +7,11 @@ publishes multi-platform images to the Gitea container registry.
 New CI runs cancel earlier runs for the same branch or pull request. This
 requires Gitea 1.26 or later; older versions ignore workflow concurrency.
 
-Enable repository Actions and provide a `debian-13` runner with Docker,
-Buildx, and QEMU support. The runner must be able to download the pinned
-GitHub actions and the Go and Node versions specified by this repository.
+Enable repository Actions and provide a `debian-13` runner with permission to
+install Debian packages and access to a Docker daemon. The container jobs install
+the Docker CLI; the release job sets up Buildx and QEMU. The runner must be able
+to download the pinned GitHub actions and the Go and Node versions specified by
+this repository.
 
 The release and branch-update jobs use the built-in `GITEA_TOKEN`; its effective
 permissions must allow writing releases and pushing to the default branch,

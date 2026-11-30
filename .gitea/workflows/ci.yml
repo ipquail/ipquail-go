@@ -52,5 +52,10 @@ jobs:
           version: "~> v2"
           args: check
 
+      - name: Install Docker CLI
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends docker-cli
+
       - name: Build container image
         run: docker build -t ipquail-go:ci .
