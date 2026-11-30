@@ -4,6 +4,8 @@ The workflows mirror the GitHub CI and release jobs. CI runs on branch pushes
 and pull requests. A `v*` tag validates the project, publishes a Gitea release
 with GoReleaser, updates web dependency references on the default branch, and
 publishes multi-platform images to the Gitea container registry.
+New CI runs cancel earlier runs for the same branch or pull request. This
+requires Gitea 1.26 or later; older versions ignore workflow concurrency.
 
 Enable repository Actions and provide an `ubuntu-latest` runner with Docker,
 Buildx, and QEMU support. The runner must be able to download the pinned
