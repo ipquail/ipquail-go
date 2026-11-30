@@ -33,7 +33,6 @@ jobs:
       - name: Validate
         run: |
           npm ci
-          npm run build
           make test vet verify
 
       - name: Prepare Gitea GoReleaser configuration

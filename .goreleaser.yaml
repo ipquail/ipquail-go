@@ -2,6 +2,10 @@ version: 2
 
 project_name: ipquail-go
 
+before:
+  hooks:
+    - npm run build
+
 builds:
   - id: ipquail-go
     main: ./ipquail
