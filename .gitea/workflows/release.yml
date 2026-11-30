@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   goreleaser:
-    runs-on: ubuntu-latest
+    runs-on: debian-13
 
     steps:
       - name: Check out repository
@@ -60,7 +60,7 @@ jobs:
 
   update-web-dependency-references:
     needs: goreleaser
-    runs-on: ubuntu-latest
+    runs-on: debian-13
 
     steps:
       - name: Check out default branch
@@ -94,7 +94,7 @@ jobs:
 
   docker:
     needs: goreleaser
-    runs-on: ubuntu-latest
+    runs-on: debian-13
 
     steps:
       - name: Check out repository
