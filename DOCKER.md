@@ -44,6 +44,10 @@ docker compose pull
 docker compose up -d
 ```
 
+Both Compose examples pass `ASN_DNS_ORIGIN_ZONE` and `ASN_DNS_ORIGIN6_ZONE`
+to the backend. They default to Team Cymru; see
+[ASN DNS configuration](INSTALL.md#asn-dns-configuration) for other services.
+
 Pin a release in production by overriding the complete image reference:
 
 ```sh

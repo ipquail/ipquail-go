@@ -60,12 +60,17 @@ func assertJSONResponse(t *testing.T, w *httptest.ResponseRecorder, key, value s
 }
 
 func TestNewApplicationUsesSystemResolvers(t *testing.T) {
+	t.Setenv("ASN_DNS_ORIGIN_ZONE", "v4.example.")
+	t.Setenv("ASN_DNS_ORIGIN6_ZONE", "v6.example.")
 	app := newApplication()
 	if app.lookupAddr == nil {
 		t.Error("lookupAddr is nil")
 	}
 	if app.lookupTXT == nil {
 		t.Error("lookupTXT is nil")
+	}
+	if app.originZone != "v4.example." || app.origin6Zone != "v6.example." {
+		t.Errorf("configured zones = %q, %q", app.originZone, app.origin6Zone)
 	}
 }
 
@@ -135,7 +140,7 @@ func TestASNQuery(t *testing.T) {
 		ip   netip.Addr
 		want string
 	}{
-		{name: "IPv4 aggregates to 24 bits", ip: netip.MustParseAddr("203.0.113.10"), want: "113.0.203.origin.asn.cymru.com"},
+		{name: "IPv4 aggregates to 24 bits", ip: netip.MustParseAddr("203.0.113.10"), want: "0.113.0.203.origin.asn.cymru.com"},
 		{name: "global IPv6 aggregates to 64 bits", ip: netip.MustParseAddr("2001:db8:1234::1"), want: "0.0.0.0.4.3.2.1.8.b.d.0.1.0.0.2.origin6.asn.cymru.com"},
 		{name: "leading-zero IPv6 remains fixed width", ip: netip.MustParseAddr("::1"), want: "0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.origin6.asn.cymru.com"},
 		{name: "invalid address", want: ""},
@@ -143,10 +148,78 @@ func TestASNQuery(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := asnQuery(tt.ip); got != tt.want {
+			if got := (&application{}).asnQuery(tt.ip); got != tt.want {
 				t.Fatalf("asnQuery(%q) = %q, want %q", tt.ip, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestConfiguredASNQueriesAndNoFallback(t *testing.T) {
+	for _, path := range []string{"/asn", "/api/asn"} {
+		for _, tc := range []struct{ ip, want string }{
+			{"203.0.113.42", "0.113.0.203.v4.example"},
+			{"203.0.113.255", "0.113.0.203.v4.example"},
+			{"2001:db8:1234::1", "0.0.0.0.4.3.2.1.8.b.d.0.1.0.0.2.v6.example"},
+			{"2001:db8:1234::ffff", "0.0.0.0.4.3.2.1.8.b.d.0.1.0.0.2.v6.example"},
+		} {
+			t.Run(path+"/"+tc.ip, func(t *testing.T) {
+				t.Setenv("ASN_DNS_ORIGIN_ZONE", "v4.example.")
+				t.Setenv("ASN_DNS_ORIGIN6_ZONE", "v6.example.")
+				app := newApplication()
+				calls := 0
+				app.lookupTXT = func(name string) ([]string, error) {
+					calls++
+					if name != tc.want {
+						t.Errorf("query = %q, want %q", name, tc.want)
+					}
+					return nil, errors.New("DNS failed")
+				}
+				r := trustedRequest(http.MethodGet, path)
+				r.Header.Set(realIPHeader, tc.ip)
+				w := httptest.NewRecorder()
+				newMux(app).ServeHTTP(w, r)
+				if path == "/asn" {
+					assertResponse(t, w, http.StatusOK, "ERR\n")
+				} else {
+					assertJSONResponse(t, w, "asn", "ERR")
+				}
+				if calls != 1 {
+					t.Errorf("lookup calls = %d, want 1", calls)
+				}
+			})
+		}
+	}
+}
+
+func TestASNZoneDefaultsAndTrailingDots(t *testing.T) {
+	for _, tc := range []struct{ zone, fallback, want string }{
+		{"", defaultOriginZone, defaultOriginZone},
+		{"", defaultOrigin6Zone, defaultOrigin6Zone},
+		{"custom.example", defaultOriginZone, "custom.example"},
+		{"custom.example.", defaultOriginZone, "custom.example"},
+	} {
+		if got := asnZone(tc.zone, tc.fallback); got != tc.want {
+			t.Errorf("asnZone(%q) = %q, want %q", tc.zone, got, tc.want)
+		}
+	}
+}
+
+func TestConfiguredASNSuccess(t *testing.T) {
+	t.Setenv("ASN_DNS_ORIGIN_ZONE", "v4.example")
+	t.Setenv("ASN_DNS_ORIGIN6_ZONE", "")
+	app := newApplication()
+	app.lookupTXT = func(name string) ([]string, error) {
+		if name != "0.113.0.203.v4.example" {
+			t.Fatalf("query = %q", name)
+		}
+		return []string{"64500|203.0.113.0/24|NA|NA|NA"}, nil
+	}
+	w := httptest.NewRecorder()
+	newMux(app).ServeHTTP(w, trustedRequest(http.MethodGet, "/api/asn"))
+	assertJSONResponse(t, w, "asn", "64500")
+	if got := app.asnQuery(netip.MustParseAddr("::1")); !strings.HasSuffix(got, "."+defaultOrigin6Zone) {
+		t.Errorf("independent IPv6 default query = %q", got)
 	}
 }
 
@@ -218,7 +291,7 @@ func TestASNHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			app := &application{lookupTXT: func(query string) ([]string, error) {
-				if query != "113.0.203.origin.asn.cymru.com" {
+				if query != "0.113.0.203.origin.asn.cymru.com" {
 					t.Errorf("lookup query = %q", query)
 				}
 				return tt.records, tt.lookupErr

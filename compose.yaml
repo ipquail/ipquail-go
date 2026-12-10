@@ -2,6 +2,9 @@ services:
   ipquail:
     image: ${IPQUAIL_IMAGE:-ghcr.io/ipquail/ipquail-go:latest}
     restart: unless-stopped
+    environment:
+      ASN_DNS_ORIGIN_ZONE: ${ASN_DNS_ORIGIN_ZONE:-origin.asn.cymru.com}
+      ASN_DNS_ORIGIN6_ZONE: ${ASN_DNS_ORIGIN6_ZONE:-origin6.asn.cymru.com}
     ports:
       - "127.0.0.1:3000:3000"
     read_only: true

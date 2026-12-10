@@ -19,6 +19,26 @@ The backend listens on port 3000. It provides `/ip`, `/ptr`, `/asn`, `/api/`,
 `/health`, and `/metrics`. `/health` is intended for local monitoring and
 `/metrics` should be limited to trusted monitoring clients.
 
+## ASN DNS configuration
+
+ASN lookups use Team Cymru by default. Set either environment variable to use
+another Cymru-compatible TXT service; an unset or empty value uses its default.
+
+| Variable | Default |
+| --- | --- |
+| `ASN_DNS_ORIGIN_ZONE` | `origin.asn.cymru.com` |
+| `ASN_DNS_ORIGIN6_ZONE` | `origin6.asn.cymru.com` |
+
+For the Hextet service, use `origin.asn.as395089.net` and
+`origin6.asn.as395089.net`, respectively. Zone names may have a trailing dot.
+The settings are independent, and a failed lookup is not retried with another
+provider. The Compose examples pass both variables to the container.
+
+IPv4 lookups use the /24 network address (four reversed octets), and IPv6
+lookups use the reversed nibbles of the /64 prefix. The service must support
+those forms. More-specific routes can give a different ASN for a host than for
+the network address; DNS providers can also have different routing data.
+
 ## Reverse proxy and static files
 
 For production, serve `ipquail/public` from your web server and proxy `/ip`,

@@ -22,13 +22,17 @@ import (
 )
 
 const (
-	realIPHeader   = "X-Real-IP"
-	healthCheckURL = "http://127.0.0.1:3000/health"
+	realIPHeader       = "X-Real-IP"
+	healthCheckURL     = "http://127.0.0.1:3000/health"
+	defaultOriginZone  = "origin.asn.cymru.com"
+	defaultOrigin6Zone = "origin6.asn.cymru.com"
 )
 
 type application struct {
-	lookupAddr func(string) ([]string, error)
-	lookupTXT  func(string) ([]string, error)
+	lookupAddr  func(string) ([]string, error)
+	lookupTXT   func(string) ([]string, error)
+	originZone  string
+	origin6Zone string
 }
 
 type requestMetricKey struct {
@@ -142,8 +146,10 @@ func requestIPVersion(r *http.Request) string {
 
 func newApplication() *application {
 	return &application{
-		lookupAddr: net.LookupAddr,
-		lookupTXT:  net.LookupTXT,
+		lookupAddr:  net.LookupAddr,
+		lookupTXT:   net.LookupTXT,
+		originZone:  os.Getenv("ASN_DNS_ORIGIN_ZONE"),
+		origin6Zone: os.Getenv("ASN_DNS_ORIGIN6_ZONE"),
 	}
 }
 
@@ -181,24 +187,33 @@ func Reverse[T any](original []T) (reversed []T) {
 	return
 }
 
-func asnQuery(ip netip.Addr) string {
+func asnZone(zone, fallback string) string {
+	zone = strings.TrimRight(zone, ".")
+	if zone == "" {
+		return fallback
+	}
+	return zone
+}
+
+func (app *application) asnQuery(ip netip.Addr) string {
 	if !ip.IsValid() {
 		return ""
 	}
 	if ip.Is4() {
 		octets := ip.As4()
 		parts := []string{
+			"0", // Query the /24 network address using all four octets.
 			strconv.Itoa(int(octets[2])),
 			strconv.Itoa(int(octets[1])),
 			strconv.Itoa(int(octets[0])),
 		}
-		return strings.Join(parts, ".") + ".origin.asn.cymru.com"
+		return strings.Join(parts, ".") + "." + asnZone(app.originZone, defaultOriginZone)
 	}
 
 	octets := ip.As16()
 	hexString := hex.EncodeToString(octets[:])
 	nibbles := strings.Split(hexString[:16], "") // Aggregate IPv6 lookups at /64.
-	return strings.Join(Reverse(nibbles), ".") + ".origin6.asn.cymru.com"
+	return strings.Join(Reverse(nibbles), ".") + "." + asnZone(app.origin6Zone, defaultOrigin6Zone)
 }
 
 // Handles /health
@@ -239,7 +254,7 @@ func (app *application) asnHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	txtrecords, _ := app.lookupTXT(asnQuery(remoteIP))
+	txtrecords, _ := app.lookupTXT(app.asnQuery(remoteIP))
 	if len(txtrecords) > 0 {
 		split := strings.Split(txtrecords[0], "|")
 		asn := split[0]
@@ -286,7 +301,7 @@ func (app *application) asnApiHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	asn := "ERR"
-	txtrecords, _ := app.lookupTXT(asnQuery(remoteIP))
+	txtrecords, _ := app.lookupTXT(app.asnQuery(remoteIP))
 	if len(txtrecords) > 0 {
 		split := strings.Split(txtrecords[0], "|")
 		asn = split[0]

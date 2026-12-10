@@ -21,8 +21,10 @@ The image's built-in health check polls `/health`. Check its status with:
 docker compose ps
 ```
 
-There is no application configuration, migration step, or persistent data to
-mount. The service runs read-only, drops Linux capabilities, and listens on
+The optional ASN DNS zone settings in `.env` default to Team Cymru; see
+[ASN DNS configuration](../INSTALL.md#asn-dns-configuration) for alternatives.
+There is no migration step or persistent data to mount. The service runs
+read-only, drops Linux capabilities, and listens on
 host loopback at `127.0.0.1:3000` for the host web server.
 
 ## Web server samples
