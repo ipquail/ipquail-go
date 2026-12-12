@@ -8,11 +8,7 @@ COPY go.mod ./
 COPY ipquail/*.go ./ipquail/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ipquail-go ./ipquail
 
-FROM alpine:3.24
-RUN apk add --no-cache ca-certificates \
-    && addgroup -g 65532 -S ipquail \
-    && adduser -u 65532 -S -G ipquail -h /nonexistent -s /sbin/nologin ipquail
-
+FROM scratch
 COPY --from=build /out/ipquail-go /usr/local/bin/ipquail-go
 
 USER 65532:65532

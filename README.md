@@ -23,6 +23,11 @@ The server listens on port 3000. For a local check, visit `http://localhost:3000
 - [Deployment samples](deploy/README.md) for nginx, Apache, and Caddy.
 - [Docker details](DOCKER.md).
 
+The production container defaults to UID/GID `65532:65532`. Non-root
+execution has been verified; execution with a rootless Docker daemon has not.
+See [Docker details](DOCKER.md) for the recommended runtime security settings
+and upgrade notes.
+
 ## License
 
 See [LICENSE.md](LICENSE.md).

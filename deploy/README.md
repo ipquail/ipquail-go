@@ -24,8 +24,12 @@ docker compose ps
 The optional ASN DNS zone settings in `.env` default to Team Cymru; see
 [ASN DNS configuration](../INSTALL.md#asn-dns-configuration) for alternatives.
 There is no migration step or persistent data to mount. The service runs
-read-only, drops Linux capabilities, and listens on
+as UID/GID `65532:65532` with no capabilities, a read-only root filesystem,
+and privilege escalation disabled. It listens on
 host loopback at `127.0.0.1:3000` for the host web server.
+Non-root container execution has been verified; execution with a rootless
+Docker daemon has not. See [Docker details](../DOCKER.md#upgrading) for
+upgrade information.
 
 ## Web server samples
 

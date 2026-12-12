@@ -15,9 +15,19 @@ backend. The nginx examples restrict `/metrics` to loopback clients.
 docker build -t ipquail-go .
 ```
 
-The final Alpine image contains the statically built `ipquail-go` binary and
-CA certificates. It runs as the unprivileged user and group `65532:65532` and
-declares port 3000. No volumes are required.
+The final image is based on `scratch` and contains only the statically built
+`ipquail-go` binary. Docker configures it to run as the
+unprivileged UID/GID `65532:65532`; no account database, shell, package
+manager, setuid program, or runtime privilege switch is needed. It declares
+container port 3000. The application has no runtime filesystem writes, so no
+volumes or writable temporary paths are required.
+
+The image defaults to non-root execution. The Compose examples add
+runtime controls: all capabilities dropped, privilege escalation disabled,
+and a read-only root filesystem. The application needs no Linux capabilities.
+The backend makes no outbound TLS connections: it uses standard DNS lookups
+for ASN and reverse DNS data, and TLS terminates at the frontend proxy. The
+runtime image therefore needs no CA certificate bundle.
 
 ## Run behind nginx
 
@@ -42,6 +52,26 @@ to the latest GHCR image:
 ```sh
 docker compose pull
 docker compose up -d
+```
+
+The examples preserve host port 3000 and bind it to IPv4 loopback. If you
+publish another host port, keep the container side at 3000. Non-root
+container execution has been verified; execution with a rootless Docker
+daemon has not. IPv4 and IPv6 are supported by the application; whether both
+families can be published depends on the host and Docker network's IPv6
+configuration.
+
+For manual runs, the Compose security settings can be applied as follows:
+
+```sh
+docker run --name ipquail-go \
+  --user 65532:65532 \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --read-only \
+  -p 127.0.0.1:3000:3000 \
+  --restart unless-stopped \
+  -d ipquail-go
 ```
 
 Both Compose examples pass `ASN_DNS_ORIGIN_ZONE` and `ASN_DNS_ORIGIN6_ZONE`
@@ -73,6 +103,17 @@ state with:
 ```sh
 docker compose ps
 ```
+
+## Upgrading
+
+This release keeps UID/GID `65532:65532` and container port 3000, so existing
+deployments do not need ownership or port migrations. The runtime image changes
+from Alpine to `scratch` and no longer includes a shell or other command-line
+tools; `docker exec ... sh` and shell-based debugging are unavailable. If a
+deployment overrides `user`, ensure it can read and execute the binary and
+does not rely on writing inside the image. The application requires no
+writable path. The main Compose example now drops all capabilities; the
+deployment example already did so.
 
 `/health` is intended for Docker and host-local monitoring through the backend
 port. The nginx examples in the README deliberately do not expose it through
