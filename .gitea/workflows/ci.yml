@@ -60,6 +60,9 @@ jobs:
       - name: Check release tag selection
         run: make release-tags-check
 
+      - name: Check GitHub release publication script
+        run: make github-release-check
+
       - name: Check GoReleaser configuration
         uses: https://github.com/goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:

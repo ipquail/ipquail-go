@@ -58,6 +58,7 @@ scripts/container-smoke.sh ipquail-go:local
 make release-check                   # goreleaser check
 make snapshot                        # local GoReleaser build into dist/; publishes nothing
 make release-tags-check              # offline release tag selection test
+make github-release-check             # offline test of the GitHub publication script
 ```
 
 `scripts/container-smoke.sh` is the hardened-container test CI runs: non-root

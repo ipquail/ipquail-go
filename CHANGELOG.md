@@ -14,6 +14,10 @@
   (`GORELEASER_CURRENT_TAG`) and, for stable releases, to the previous stable
   tag (`GORELEASER_PREVIOUS_TAG`). A final tag on the same commit as its
   `-rc.N` tag no longer resolves to the release candidate.
+- The GitHub release step is now `scripts/publish-github-release.sh`. It checks
+  every GitHub API response (a failed request or malformed record stops it before
+  anything is uploaded or published) and no longer depends on the releases list
+  to find a draft it has just created.
 - The release no longer commits web dependency reference updates to the default
   branch; CI now fails when `ipquail/public/index.html` is stale instead.
 

@@ -19,7 +19,8 @@ Runs on branch pushes and pull requests, cancelling superseded runs, with
 read-only permissions and no persisted checkout credentials. One job builds the
 web assets and then runs `make verify` (gofmt, `go mod tidy -diff`),
 `go build ./...`, `make vet`, `make race`, `make govulncheck` (pinned
-govulncheck, not a module dependency), `make release-tags-check` (offline release tag selection test), `goreleaser check`, a `linux/amd64`
+govulncheck, not a module dependency), `make release-tags-check` and `make github-release-check` (offline tests of tag
+selection and of the GitHub publication script), `goreleaser check`, a `linux/amd64`
 container build and `scripts/container-smoke.sh`.
 
 ## Release (`workflows/release.yml`)
@@ -30,10 +31,15 @@ Pushing a `vMAJOR.MINOR.PATCH[-prerelease]` tag whose commit is reachable from
 1. `release`: validates (`make verify vet race govulncheck`), then GoReleaser
    builds the linux/amd64 archive and `checksums.txt` (SHA-256) and publishes
    the Gitea release (`.goreleaser.yaml`, `force_token: gitea`).
-2. `github-release`: downloads the Gitea release assets and verifies them against
-   `checksums.txt` (which also proves the Gitea release is complete), uploads
-   them to a **draft** GitHub release, downloads what GitHub holds and compares
-   names and SHA-256, then publishes the draft. It never rebuilds anything. The
+2. `github-release` (`scripts/publish-github-release.sh`): downloads the Gitea
+   release assets and verifies them against `checksums.txt` (which also proves
+   the Gitea release is complete), uploads them to a **draft** GitHub release,
+   downloads what GitHub holds and compares names and SHA-256, then publishes
+   the draft. Every API response is checked: a failed request, a malformed
+   record or an invalid id stops the script before anything is uploaded or
+   published. The id of a draft it creates comes from the create response (the
+   releases list can lag behind a new draft); an existing draft is found in the
+   list. It never rebuilds anything. The
    GitHub tag, if it exists (lightweight or annotated), must resolve to the
    commit the Gitea tag points to; on a mismatch the job fails. It never creates
    or moves a tag itself except by publishing the draft at that commit.
@@ -126,6 +132,44 @@ preferred. The operator runs every step below; automation does not.
 
 Whenever a failure happens after anything was published, do not move the tag:
 fix forward with a new patch version.
+
+### Finishing an interrupted GitHub publication (v1.6.1)
+
+Context: the release run for `v1.6.1` published the Gitea release and the images, but
+`github-release` failed. It left an empty GitHub **draft** release (id
+`488240482`, no assets). The old inline script did not find the draft right after
+creating it (most likely the releases list had not caught up), so it called
+`GET repos/ipquail/ipquail-go/releases/` with an empty id, got HTTP 404, and
+then parsed the error body as asset records. Do **not** re-run the job: it runs
+the workflow from the tagged commit, which has the old script. The tag, the Gitea
+release and the images stay as they are. Nothing is rebuilt.
+
+1. Commit and push the repaired scripts to `main`; wait for CI to pass; check
+   out that commit. (The `v1.6.1` tag does not contain `scripts/publish-github-release.sh`;
+   that is fine, since the script takes the tag and commit as input.)
+2. Read-only checks, all of which must hold:
+   - `curl -fsS https://git.hextet.net/api/v1/repos/ipquail/ipquail-go/releases/tags/v1.6.1 | jq '.draft, [.assets[].name]'`
+     shows `false` and the two assets `checksums.txt` and `ipquail-go_1.6.1_linux_amd64.tar.gz`.
+   - `git ls-remote github 'refs/tags/v1.6.1*'` peels to `66818ec6796b6ee233b19af13626c0ce740e437d`.
+   - `gh api --paginate repos/ipquail/ipquail-go/releases --jq '.[]|select(.tag_name=="v1.6.1")|[.id,.draft,(.assets|length)]'`
+     prints exactly one record, `488240482 true 0`. If it is published or has other
+     assets, stop and examine it first.
+3. Run it (your `gh` login needs `repo` scope on `ipquail/ipquail-go`; the Gitea
+   repository is public, so no Gitea token is needed):
+
+   ```sh
+   TAG=v1.6.1 COMMIT=66818ec6796b6ee233b19af13626c0ce740e437d \
+   GITEA_API=https://git.hextet.net/api/v1 GITEA_REPO=ipquail/ipquail-go \
+   scripts/publish-github-release.sh
+   ```
+
+   It resumes the existing draft, uploads the verified Gitea assets, compares the
+   hashes GitHub holds, re-checks the tag commit and publishes. It stops without
+   publishing on any failed request or mismatch, and it is safe to run again.
+4. Verify: the GitHub release is published (not a draft, not a prerelease) with
+   `checksums.txt` `a42bc65f…34144d` and the archive `bbce6b03…f206cc1`; the GitHub tag
+   still points at `66818ec…`; GHCR already shows `1.6.1`, `1.6`, `1` and `latest`
+   (the image job succeeded, so it needs no re-run).
 
 ### Retries
 

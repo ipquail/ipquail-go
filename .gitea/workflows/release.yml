@@ -116,6 +116,11 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl gh jq
 
+      - name: Check out repository
+        uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Publish GitHub release
         env:
           TAG: ${{ github.ref_name }}
@@ -126,99 +131,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         shell: bash
         run: |
-          set -euo pipefail
           : "${GH_TOKEN:?Actions secret GH_RELEASE_TOKEN is not set}"
-          : "${COMMIT:?tagged commit was not resolved}"
-          api="repos/$GITHUB_MIRROR_REPO"
-
-          # Commit the GitHub tag points to (lightweight or annotated, however
-          # nested); prints nothing if the tag does not exist. Never changes tags.
-          github_tag_commit() {
-            local out type sha
-            if ! out="$(gh api "$api/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha' 2>&1)"; then
-              case "$out" in *"HTTP 404"*) return 0 ;; esac
-              echo "$out" >&2
-              return 1
-            fi
-            read -r type sha <<< "$out"
-            while [ "$type" = tag ]; do
-              out="$(gh api "$api/git/tags/$sha" --jq '.object.type + " " + .object.sha')" || return 1
-              read -r type sha <<< "$out"
-            done
-            echo "$sha"
-          }
-          # $1 = require: the tag must already exist on GitHub.
-          check_tag() {
-            local got
-            got="$(github_tag_commit)" || return 1
-            if [ -z "$got" ]; then
-              [ "${1:-}" != require ] || { echo "GitHub tag $TAG does not exist" >&2; return 1; }
-            elif [ "$got" != "$COMMIT" ]; then
-              echo "GitHub tag $TAG points to $got, but the Gitea release is for $COMMIT; refusing to continue" >&2
-              return 1
-            fi
-          }
-
-          work="$(mktemp -d)"
-          curl --fail --silent --show-error --location \
-            --header "Authorization: token $GITEA_TOKEN" \
-            "$GITEA_API/repos/$GITEA_REPO/releases/tags/$TAG" > "$work/release.json"
-          jq -r '.body' "$work/release.json" > "$work/notes.md"
-          prerelease="$(jq -r '.prerelease' "$work/release.json")"
-
-          mkdir "$work/assets"
-          jq -r '.assets[] | [.name, .browser_download_url] | @tsv' "$work/release.json" |
-            while IFS=$'\t' read -r name url; do
-              curl --fail --silent --show-error --location \
-                --header "Authorization: token $GITEA_TOKEN" \
-                --output "$work/assets/$name" "$url"
-            done
-          (cd "$work/assets" && test -s checksums.txt && sha256sum --check checksums.txt)
-          (cd "$work/assets" && sha256sum -- * | sort -k2) > "$work/expected.sha256"
-
-          # id and draft state of the GitHub release for this tag. The releases
-          # list includes drafts, so a re-run finds an unfinished draft.
-          find_release() {
-            gh api --paginate "$api/releases" \
-              --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\""
-          }
-          # Downloads every asset GitHub holds for release $1 and compares names
-          # and SHA-256 with the verified Gitea assets.
-          verify_assets() {
-            rm -rf "$work/github" && mkdir "$work/github"
-            gh api "$api/releases/$1" --jq '.assets[] | "\(.id) \(.name)"' |
-              while read -r id name; do
-                gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$id" > "$work/github/$name"
-              done
-            (cd "$work/github" && sha256sum -- * | sort -k2) > "$work/github.sha256"
-            diff "$work/expected.sha256" "$work/github.sha256" >&2 \
-              || { echo "GitHub release assets differ from the Gitea release" >&2; return 1; }
-          }
-
-          check_tag
-          found="$(find_release)"
-          [ "$(printf '%s' "$found" | grep -c .)" -le 1 ] || { echo "Multiple GitHub releases exist for $TAG" >&2; exit 1; }
-          if [ -z "$found" ]; then
-            flags=()
-            [ "$prerelease" = true ] && flags+=(--prerelease)
-            gh release create "$TAG" --repo "$GITHUB_MIRROR_REPO" --draft \
-              --target "$COMMIT" --title "$TAG" --notes-file "$work/notes.md" "${flags[@]}"
-            found="$(find_release)"
-          fi
-          read -r id draft <<< "$found"
-
-          if [ "$draft" = true ]; then
-            gh release upload "$TAG" "$work"/assets/* --repo "$GITHUB_MIRROR_REPO" --clobber
-            verify_assets "$id"
-            check_tag   # publishing creates the tag at $COMMIT unless it now exists
-            gh release edit "$TAG" --repo "$GITHUB_MIRROR_REPO" --draft=false
-            check_tag require
-            echo "Published GitHub release $TAG at $COMMIT"
-          else
-            check_tag require
-            verify_assets "$id" || { echo "Delete the GitHub release (not the tag) and re-run this job." >&2; exit 1; }
-            echo "GitHub release $TAG is already published and matches the Gitea release"
-          fi
+          scripts/publish-github-release.sh
 
   image:
     needs: release
