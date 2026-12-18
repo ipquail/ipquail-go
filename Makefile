@@ -14,7 +14,7 @@ CREATED ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 VERSION_PKG := ipquail/internal/version
 LDFLAGS := -X $(VERSION_PKG).Version=$(VERSION) -X $(VERSION_PKG).Commit=$(REVISION) -X $(VERSION_PKG).Date=$(CREATED)
 
-.PHONY: all build run test race fmt vet verify govulncheck docker release-check snapshot web web-install web-deploy web-check clean
+.PHONY: all build run test race fmt vet verify govulncheck docker release-check release-tags-check snapshot web web-install web-deploy web-check clean
 
 all: build
 
@@ -77,6 +77,10 @@ docker:
 
 release-check:
 	goreleaser check
+
+# Offline test of release tag selection (git only; TEST_GORELEASER=1 adds GoReleaser).
+release-tags-check:
+	scripts/test-release-tags.sh
 
 # Local GoReleaser build into dist/; publishes nothing.
 snapshot: web-install

@@ -57,6 +57,7 @@ make docker                          # linux/amd64 image ipquail-go:local
 scripts/container-smoke.sh ipquail-go:local
 make release-check                   # goreleaser check
 make snapshot                        # local GoReleaser build into dist/; publishes nothing
+make release-tags-check              # offline release tag selection test
 ```
 
 `scripts/container-smoke.sh` is the hardened-container test CI runs: non-root
@@ -77,6 +78,9 @@ by the Makefile, `.goreleaser.yaml` and the Dockerfile build arguments
 Gitea Actions is authoritative; see [.gitea/GITEA.md](.gitea/GITEA.md). CI
 (`.gitea/workflows/ci.yml`) runs on every push and pull request. Pushing a
 `vX.Y.Z[-prerelease]` tag from `main` runs `.gitea/workflows/release.yml`.
+The workflow pins GoReleaser to the triggering tag, so a final tag may share a
+commit with its `-rc.N` tag. The workflow file used is the one in the tagged
+commit; fixes apply only to tags cut after them.
 GitHub is a mirror and distribution endpoint only; it has no workflows.
 Dependency updates come from Renovate (`renovate.json`).
 

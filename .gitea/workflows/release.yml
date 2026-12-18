@@ -55,6 +55,15 @@ jobs:
             || { echo "Tagged commit is not reachable from main"; exit 1; }
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
+          # Changelog baseline for GoReleaser. Several release tags can point at
+          # one commit (an -rc.N and its final tag), and GoReleaser would
+          # otherwise choose among them itself. A stable release is compared with
+          # the previous stable release, not with a prerelease of itself. A
+          # prerelease keeps GoReleaser's default (the nearest earlier tag).
+          previous="$(scripts/previous-stable-tag.sh "$RELEASE_TAG")"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "Release tag $RELEASE_TAG at $commit; previous stable tag: ${previous:-none}"
+
       - name: Set up Go
         uses: https://github.com/actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -83,6 +92,11 @@ jobs:
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
           GITEA_API_URL: ${{ gitea.api_url }}
           GITEA_SERVER_URL: ${{ gitea.server_url }}
+          # Bind GoReleaser to the tag that triggered this run. Without it,
+          # GoReleaser picks one of the tags on the commit, which can be an
+          # -rc.N tag when the final tag points at the same commit.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+          GORELEASER_PREVIOUS_TAG: ${{ steps.tag.outputs.previous }}
 
   github-release:
     # Copies the Gitea release to GitHub without rebuilding anything. It

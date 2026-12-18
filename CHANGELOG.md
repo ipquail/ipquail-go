@@ -10,6 +10,10 @@
 - Service images are published for Linux AMD64 only (no ARM64 image). Image
   names and tag formats are unchanged; `X.Y`, `X` and `latest` now only move forward.
 - Require Go 1.27.5.
+- The release workflow binds GoReleaser to the triggering tag
+  (`GORELEASER_CURRENT_TAG`) and, for stable releases, to the previous stable
+  tag (`GORELEASER_PREVIOUS_TAG`). A final tag on the same commit as its
+  `-rc.N` tag no longer resolves to the release candidate.
 - The release no longer commits web dependency reference updates to the default
   branch; CI now fails when `ipquail/public/index.html` is stale instead.
 

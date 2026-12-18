@@ -19,7 +19,7 @@ Runs on branch pushes and pull requests, cancelling superseded runs, with
 read-only permissions and no persisted checkout credentials. One job builds the
 web assets and then runs `make verify` (gofmt, `go mod tidy -diff`),
 `go build ./...`, `make vet`, `make race`, `make govulncheck` (pinned
-govulncheck, not a module dependency), `goreleaser check`, a `linux/amd64`
+govulncheck, not a module dependency), `make release-tags-check` (offline release tag selection test), `goreleaser check`, a `linux/amd64`
 container build and `scripts/container-smoke.sh`.
 
 ## Release (`workflows/release.yml`)
@@ -47,6 +47,85 @@ Pushing a `vMAJOR.MINOR.PATCH[-prerelease]` tag whose commit is reachable from
 The workflow never writes to a branch. The jobs after `release` are independent:
 if one fails, the Gitea release already exists. Fix the cause and re-run the
 failed job only.
+
+### Tag selection
+
+Several release tags may point at one commit, for example `v1.6.1-rc.1` and
+`v1.6.1` when the final tag is cut from the commit that was already tested as a
+release candidate. GoReleaser would otherwise pick one of them itself (it chose
+the `-rc.1` tag and failed on that release's existing assets). The workflow
+therefore sets `GORELEASER_CURRENT_TAG` to the triggering tag, and the
+`github-release` and `image` jobs use the same `github.ref_name`. For a stable
+release it also sets `GORELEASER_PREVIOUS_TAG` to the highest earlier stable tag,
+so the changelog does not start at a prerelease of the same version. A prerelease
+keeps GoReleaser's default previous tag. Neither variable replaces or overwrites
+release assets.
+
+A workflow run uses the workflow file from the **tagged commit**. A fix to
+`release.yml` therefore does not apply to a tag that already exists on an older
+commit, and re-running that tag's run executes the old workflow. Tags are never
+moved or recreated by automation; cut a new patch tag from a commit that contains
+the fix.
+
+Check the selection logic with `make release-tags-check` (git only, offline,
+fast). `TEST_GORELEASER=1 make release-tags-check` also runs GoReleaser locally
+against a throwaway repository with an rc and a final tag on one commit; nothing
+is published.
+
+### Recovering a failed, unpublished release tag (one-time exception)
+
+Context: `v1.6.1` was pushed on a commit that contained the old workflow, and its
+run (#31) failed in GoReleaser before publishing anything. Tags of published
+releases are never moved. This exception applies only to a tag whose release
+failed **before any release, asset or image was published**. Do not use it
+otherwise. If the tag is left in place, a later `v1.6.2` would take the
+unreleased `v1.6.1` as its previous stable tag, so recreating `v1.6.1` is
+preferred. The operator runs every step below; automation does not.
+
+1. **Land the fix.** Commit and push the repaired workflow to `main`, and wait
+   for CI to pass on that commit. Record its SHA as `FIX`.
+2. **Confirm nothing was published for `v1.6.1`.** Every item must be absent; if
+   any exists, stop (use a new patch version instead).
+   - Gitea release, including drafts (needs a token that can read releases):
+     `curl -fsS -H "Authorization: token $T" "$GITEA/api/v1/repos/ipquail/ipquail-go/releases?limit=50" | jq '.[]|select(.tag_name=="v1.6.1")'`
+     prints nothing, and the Releases page (drafts too) shows no `v1.6.1`.
+   - GitHub release, including drafts:
+     `gh api --paginate repos/ipquail/ipquail-go/releases --jq '.[]|select(.tag_name=="v1.6.1")'` prints nothing.
+   - Binary assets: `ipquail-go_1.6.1_linux_amd64.tar.gz` and `checksums.txt`
+     are not attached anywhere above, and the GitHub release does not exist.
+   - Container images: no `1.6.1` tag in the Gitea registry package
+     `ipquail-go` or on `ghcr.io/ipquail/ipquail-go`
+     (`docker manifest inspect ghcr.io/ipquail/ipquail-go:1.6.1` and the same
+     for the Gitea registry host both fail). Also check that `latest`, `1.6` and
+     `1` still reference the `v1.6.0` image, since the run failed before `image`.
+   - The `v1.6.1` run (#31) shows `release` failed and `github-release` and
+     `image` skipped.
+3. **Confirm the tag is the failed one.** `git ls-remote gitea 'refs/tags/v1.6.1*'`
+   and the same for `github` both show the tag peeling to `bf4834031e3875badd3bdaf3701d1aa0a109a6e7`.
+   Also check that `v1.6.1-rc.1` and its release stay untouched; they are not part
+   of this procedure.
+4. **Delete the tag on Gitea first** (authoritative), by the UI or
+   `git push gitea :refs/tags/v1.6.1`. Gitea mirrors tags to GitHub
+   automatically; wait for the mirror to sync.
+5. **Verify the tag is gone from both remotes before continuing:**
+   `git ls-remote --tags gitea 'refs/tags/v1.6.1'` and
+   `git ls-remote --tags github 'refs/tags/v1.6.1'` must both print nothing
+   (`v1.6.1-rc.1` will still list; the pattern above does not match it).
+   If GitHub still has it after the mirror has synced, delete it there too with
+   `git push github :refs/tags/v1.6.1`, and check again. Do not continue while
+   either remote has it. Then delete it in local clones: `git tag -d v1.6.1`.
+6. **Recreate on the fixed commit.** `git fetch gitea && git merge-base
+   --is-ancestor FIX gitea/main`, then `git tag -a v1.6.1 -m v1.6.1 FIX` and
+   `git push gitea refs/tags/v1.6.1`. The new tag is on a different commit than
+   `v1.6.1-rc.1`, so the release candidate no longer shares it. Before pushing,
+   `scripts/previous-stable-tag.sh v1.6.1` should print `v1.6.0`.
+7. **Watch run #32 or its successor.** The log must show
+   `using tags previous=v1.6.0 current=v1.6.1`. Then confirm the Gitea release,
+   the GitHub release (SHA-256 matching), and image tags `1.6.1`, `1.6`, `1` and
+   `latest` on both registries.
+
+Whenever a failure happens after anything was published, do not move the tag:
+fix forward with a new patch version.
 
 ### Retries
 
