@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ipquail/internal/version"
 )
 
 const (
@@ -349,20 +351,27 @@ func checkHealth(client *http.Client, url string) error {
 func serve() error {
 	server := newServer(newMux(newApplication()))
 
-	log.Printf("listening on %s", server.Addr)
+	info := version.Get()
+	log.Printf("listening on %s (version %s, commit %s)", server.Addr, info.Version, info.Commit)
 	return server.ListenAndServe()
 }
 
-func run(args []string, stderr io.Writer, healthCheck, serveServer func() error) int {
+func run(args []string, stdout, stderr io.Writer, healthCheck, serveServer func() error) int {
 	flags := flag.NewFlagSet("ipquail-go", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	healthCheckMode := flags.Bool("healthcheck", false, "check whether the backend is healthy")
+	showVersion := flags.Bool("version", false, "print build information and exit")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if flags.NArg() != 0 {
 		_, _ = fmt.Fprintf(stderr, "unexpected arguments: %s\n", strings.Join(flags.Args(), " "))
 		return 2
+	}
+
+	if *showVersion {
+		_, _ = fmt.Fprint(stdout, version.Get().String())
+		return 0
 	}
 
 	if *healthCheckMode {
@@ -382,7 +391,7 @@ func run(args []string, stderr io.Writer, healthCheck, serveServer func() error)
 
 func main() {
 	healthClient := &http.Client{Timeout: 3 * time.Second}
-	os.Exit(run(os.Args[1:], os.Stderr, func() error {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, func() error {
 		return checkHealth(healthClient, healthCheckURL)
 	}, serve))
 }

@@ -150,11 +150,15 @@ rebuilding the Go binary.
 
 ## Publishing
 
-Pushing a semantic-version tag runs the release workflow. After GoReleaser
-publishes the release archives, the workflow builds Linux AMD64 and ARM64
-images and pushes them to `ghcr.io/ipquail/ipquail-go`.
+Pushing a semantic-version tag runs the Gitea release workflow
+(`.gitea/workflows/release.yml`). It builds one `linux/amd64` image, runs
+`scripts/container-smoke.sh` against it, and pushes the same image to the Gitea
+container registry (`<gitea host>/<owner>/ipquail-go`) and to
+`ghcr.io/ipquail/ipquail-go`. Service images are Linux AMD64 only; there is no
+ARM64 image. Build the image yourself on another architecture if you need one.
 
-For a stable `v1.2.3` release, the image receives these tags:
+For a stable `v1.2.3` release that is the highest stable release, each registry
+receives these tags:
 
 ```sh
 ghcr.io/ipquail/ipquail-go:1.2.3
@@ -163,11 +167,19 @@ ghcr.io/ipquail/ipquail-go:1
 ghcr.io/ipquail/ipquail-go:latest
 ```
 
-Prereleases receive only their full semantic-version tag and do not update
-`latest`. Use the full version tag for reproducible production deployments.
+`1.2`, `1` and `latest` move only forward: they are applied only if `v1.2.3` is
+the highest stable release in that minor line, major line, or overall, so
+re-running an older release does not move them back. Prereleases receive only
+their full semantic-version tag and do not update `latest`. The full version tag
+and the aliases are mutable registry tags; re-running a release rebuilds and
+replaces its full version tag with a functionally equivalent, not necessarily
+byte-identical, image. Pin by digest for an immutable reference. Use the full version tag for reproducible production deployments.
 
-The workflow publishes with GitHub's repository-scoped `GITHUB_TOKEN`; no
-registry password or additional Actions secret is required. A newly created
-GHCR package may initially be private. After the first release, check the
-package settings on GitHub and change its visibility to public if anonymous
-pulls are required.
+The workflow pushes to GHCR with a personal access token stored as a Gitea
+Actions secret (see [.gitea/GITEA.md](.gitea/GITEA.md)); GitHub itself runs no
+workflows for this repository. A newly created GHCR package may initially be
+private. After the first release, check the package settings on GitHub and
+change its visibility to public if anonymous pulls are required.
+
+`docker build` accepts `VERSION`, `REVISION` and `CREATED` build arguments that
+`ipquail-go --version` reports; `make docker` supplies them.

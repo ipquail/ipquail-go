@@ -1,3 +1,9 @@
+# Gitea is authoritative for releases. A v* tag:
+#   1. validates the project and publishes the Gitea release (GoReleaser);
+#   2. copies that release, unchanged and checksum-verified, to GitHub;
+#   3. builds one linux/amd64 image and pushes it to the Gitea registry and GHCR.
+# The workflow never writes to a branch.
+# Nothing else publishes to GitHub or GHCR. See AGENTS.md and .gitea/GITEA.md.
 name: Release
 
 on:
@@ -5,27 +11,58 @@ on:
     tags:
       - "v*"
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
-  contents: write
+  contents: read
+
+env:
+  # GitHub mirror that receives the public release and the GHCR image.
+  GITHUB_MIRROR_REPO: ipquail/ipquail-go
+  GHCR_IMAGE: ghcr.io/ipquail/ipquail-go
 
 jobs:
-  goreleaser:
+  release:
     runs-on: debian-13
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      # The commit the tag points to, whether the tag is lightweight or annotated.
+      commit: ${{ steps.tag.outputs.commit }}
 
     steps:
       - name: Check out repository
         uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate tag
+        id: tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$'
+          [[ "$RELEASE_TAG" =~ $pattern ]] || { echo "Invalid release tag: $RELEASE_TAG"; exit 1; }
+          commit="$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"
+          [ "$commit" = "$GITHUB_SHA" ] || echo "Note: GITHUB_SHA ($GITHUB_SHA) is not the tagged commit ($commit); using the tagged commit"
+          git merge-base --is-ancestor "$commit" refs/remotes/origin/main \
+            || { echo "Tagged commit is not reachable from main"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Set up Go
-        uses: https://github.com/actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: https://github.com/actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
 
       - name: Set up Node.js
-        uses: https://github.com/actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: https://github.com/actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -33,117 +70,221 @@ jobs:
       - name: Validate
         run: |
           npm ci
-          make test vet verify
-
-      - name: Prepare Gitea GoReleaser configuration
-        run: |
-          cp .goreleaser.yaml "$RUNNER_TEMP/goreleaser-gitea.yaml"
-          cat >> "$RUNNER_TEMP/goreleaser-gitea.yaml" <<'EOF'
-
-          gitea_urls:
-            api: '{{ .Env.GITEA_API_URL }}'
-            download: '{{ .Env.GITEA_SERVER_URL }}'
-          EOF
+          make web-check verify vet race govulncheck
 
       - name: Run GoReleaser
         uses: https://github.com/goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
-          version: "~> v2"
-          args: release --clean --config ${{ runner.temp }}/goreleaser-gitea.yaml
+          # renovate: datasource=github-releases depName=goreleaser/goreleaser
+          version: v2.20.6
+          args: release --clean
         env:
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
           GITEA_API_URL: ${{ gitea.api_url }}
           GITEA_SERVER_URL: ${{ gitea.server_url }}
-          GORELEASER_FORCE_TOKEN: gitea
 
-  update-web-dependency-references:
-    needs: goreleaser
+  github-release:
+    # Copies the Gitea release to GitHub without rebuilding anything. It
+    # downloads the Gitea assets and verifies them against checksums.txt (which
+    # also proves the Gitea release is complete), uploads them to a draft GitHub
+    # release, checks the uploaded names and sizes, and only then publishes the
+    # draft. A re-run resumes an unpublished draft, or re-verifies an already
+    # published release; it never reports success for missing or mismatched
+    # assets and never creates a second release.
+    needs: release
     runs-on: debian-13
+    timeout-minutes: 15
 
     steps:
-      - name: Check out default branch
-        uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-
-      - name: Set up Node.js
-        uses: https://github.com/actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Update web dependency references
+      - name: Install tools
         run: |
-          npm ci
-          npm run build
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl gh jq
 
-      - name: Commit updated references
+      - name: Publish GitHub release
+        env:
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ needs.release.outputs.commit }}
+          GITEA_API: ${{ gitea.api_url }}
+          GITEA_REPO: ${{ gitea.repository }}
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+        shell: bash
         run: |
-          if git diff --quiet -- ipquail/public/index.html; then
-            echo "Web dependency references are already current"
-            exit 0
+          set -euo pipefail
+          : "${GH_TOKEN:?Actions secret GH_RELEASE_TOKEN is not set}"
+          : "${COMMIT:?tagged commit was not resolved}"
+          api="repos/$GITHUB_MIRROR_REPO"
+
+          # Commit the GitHub tag points to (lightweight or annotated, however
+          # nested); prints nothing if the tag does not exist. Never changes tags.
+          github_tag_commit() {
+            local out type sha
+            if ! out="$(gh api "$api/git/ref/tags/$TAG" --jq '.object.type + " " + .object.sha' 2>&1)"; then
+              case "$out" in *"HTTP 404"*) return 0 ;; esac
+              echo "$out" >&2
+              return 1
+            fi
+            read -r type sha <<< "$out"
+            while [ "$type" = tag ]; do
+              out="$(gh api "$api/git/tags/$sha" --jq '.object.type + " " + .object.sha')" || return 1
+              read -r type sha <<< "$out"
+            done
+            echo "$sha"
+          }
+          # $1 = require: the tag must already exist on GitHub.
+          check_tag() {
+            local got
+            got="$(github_tag_commit)" || return 1
+            if [ -z "$got" ]; then
+              [ "${1:-}" != require ] || { echo "GitHub tag $TAG does not exist" >&2; return 1; }
+            elif [ "$got" != "$COMMIT" ]; then
+              echo "GitHub tag $TAG points to $got, but the Gitea release is for $COMMIT; refusing to continue" >&2
+              return 1
+            fi
+          }
+
+          work="$(mktemp -d)"
+          curl --fail --silent --show-error --location \
+            --header "Authorization: token $GITEA_TOKEN" \
+            "$GITEA_API/repos/$GITEA_REPO/releases/tags/$TAG" > "$work/release.json"
+          jq -r '.body' "$work/release.json" > "$work/notes.md"
+          prerelease="$(jq -r '.prerelease' "$work/release.json")"
+
+          mkdir "$work/assets"
+          jq -r '.assets[] | [.name, .browser_download_url] | @tsv' "$work/release.json" |
+            while IFS=$'\t' read -r name url; do
+              curl --fail --silent --show-error --location \
+                --header "Authorization: token $GITEA_TOKEN" \
+                --output "$work/assets/$name" "$url"
+            done
+          (cd "$work/assets" && test -s checksums.txt && sha256sum --check checksums.txt)
+          (cd "$work/assets" && sha256sum -- * | sort -k2) > "$work/expected.sha256"
+
+          # id and draft state of the GitHub release for this tag. The releases
+          # list includes drafts, so a re-run finds an unfinished draft.
+          find_release() {
+            gh api --paginate "$api/releases" \
+              --jq ".[] | select(.tag_name == \"$TAG\") | \"\(.id) \(.draft)\""
+          }
+          # Downloads every asset GitHub holds for release $1 and compares names
+          # and SHA-256 with the verified Gitea assets.
+          verify_assets() {
+            rm -rf "$work/github" && mkdir "$work/github"
+            gh api "$api/releases/$1" --jq '.assets[] | "\(.id) \(.name)"' |
+              while read -r id name; do
+                gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$id" > "$work/github/$name"
+              done
+            (cd "$work/github" && sha256sum -- * | sort -k2) > "$work/github.sha256"
+            diff "$work/expected.sha256" "$work/github.sha256" >&2 \
+              || { echo "GitHub release assets differ from the Gitea release" >&2; return 1; }
+          }
+
+          check_tag
+          found="$(find_release)"
+          [ "$(printf '%s' "$found" | grep -c .)" -le 1 ] || { echo "Multiple GitHub releases exist for $TAG" >&2; exit 1; }
+          if [ -z "$found" ]; then
+            flags=()
+            [ "$prerelease" = true ] && flags+=(--prerelease)
+            gh release create "$TAG" --repo "$GITHUB_MIRROR_REPO" --draft \
+              --target "$COMMIT" --title "$TAG" --notes-file "$work/notes.md" "${flags[@]}"
+            found="$(find_release)"
+          fi
+          read -r id draft <<< "$found"
+
+          if [ "$draft" = true ]; then
+            gh release upload "$TAG" "$work"/assets/* --repo "$GITHUB_MIRROR_REPO" --clobber
+            verify_assets "$id"
+            check_tag   # publishing creates the tag at $COMMIT unless it now exists
+            gh release edit "$TAG" --repo "$GITHUB_MIRROR_REPO" --draft=false
+            check_tag require
+            echo "Published GitHub release $TAG at $COMMIT"
+          else
+            check_tag require
+            verify_assets "$id" || { echo "Delete the GitHub release (not the tag) and re-run this job." >&2; exit 1; }
+            echo "GitHub release $TAG is already published and matches the Gitea release"
           fi
 
-          git config user.name "gitea-actions[bot]"
-          git config user.email "gitea-actions[bot]@users.noreply.local"
-          git add ipquail/public/index.html
-          git commit -m "Update web dependency references"
-          git push
-
-  docker:
-    needs: goreleaser
+  image:
+    needs: release
     runs-on: debian-13
+    timeout-minutes: 30
 
     steps:
       - name: Check out repository
         uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history and tags: the alias tags below depend on the other releases.
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Docker CLI
         run: |
           apt-get update
           apt-get install -y --no-install-recommends docker-cli
 
-      - name: Set up QEMU
-        uses: https://github.com/docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-
-      - name: Set up Docker Buildx
-        uses: https://github.com/docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Determine registry address
-        id: registry
+      - name: Build and smoke test linux/amd64 image
         env:
-          SERVER_URL: ${{ gitea.server_url }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ needs.release.outputs.commit }}
+          SOURCE_URL: ${{ gitea.server_url }}/${{ gitea.repository }}
+        shell: bash
         run: |
-          registry="${SERVER_URL#*://}"
-          registry="${registry%%/*}"
-          echo "host=$registry" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          docker build --platform linux/amd64 \
+            --build-arg "VERSION=$TAG" \
+            --build-arg "REVISION=$COMMIT" \
+            --build-arg "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --label "org.opencontainers.image.source=$SOURCE_URL" \
+            --tag ipquail-go:release .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' ipquail-go:release)" = linux/amd64
+          scripts/container-smoke.sh ipquail-go:release
 
-      - name: Log in to Gitea registry
-        uses: https://github.com/docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ${{ steps.registry.outputs.host }}
-          username: ${{ secrets.REGISTRY_USERNAME }}
-          password: ${{ secrets.REGISTRY_TOKEN }}
+      - name: Push image
+        env:
+          TAG: ${{ github.ref_name }}
+          SERVER_URL: ${{ gitea.server_url }}
+          REPOSITORY: ${{ gitea.repository }}
+          GITEA_REGISTRY_USER: ${{ secrets.REGISTRY_USERNAME }}
+          GITEA_REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          GHCR_USER: ${{ secrets.GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${GITEA_REGISTRY_USER:?Actions secret REGISTRY_USERNAME is not set}"
+          : "${GITEA_REGISTRY_TOKEN:?Actions secret REGISTRY_TOKEN is not set}"
+          : "${GHCR_USER:?Actions secret GHCR_USERNAME is not set}"
+          : "${GHCR_TOKEN:?Actions secret GHCR_TOKEN is not set}"
 
-      - name: Generate image metadata
-        id: metadata
-        uses: https://github.com/docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ steps.registry.outputs.host }}/${{ gitea.repository }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          gitea_host="${SERVER_URL#*://}"
+          gitea_host="${gitea_host%%/*}"
+          gitea_image="$gitea_host/${REPOSITORY,,}"
 
-      - name: Build and publish image
-        uses: https://github.com/docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.metadata.outputs.tags }}
-          labels: ${{ steps.metadata.outputs.labels }}
+          # The exact version tag always applies. The mutable aliases X.Y, X and
+          # latest apply only to a stable release that is the highest stable
+          # release in its minor line, major line and overall, so re-running an
+          # older release never moves them backwards.
+          version="${TAG#v}"
+          tags=("$version")
+          if [[ "$version" != *-* ]]; then
+            major="${version%%.*}"
+            rest="${version#*.}"
+            minor="${rest%%.*}"
+            stable="$(git tag --list 'v*' | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')"
+            highest() { printf '%s\n' "$stable" | grep -E "$1" | sort -V | tail -n1; }
+            [ "$(highest "^v$major\\.$minor\\.")" = "$TAG" ] && tags+=("$major.$minor")
+            [ "$(highest "^v$major\\.")" = "$TAG" ] && tags+=("$major")
+            [ "$(highest '.')" = "$TAG" ] && tags+=(latest)
+          fi
+          echo "Publishing tags: ${tags[*]}"
+
+          printf '%s' "$GITEA_REGISTRY_TOKEN" | docker login "$gitea_host" --username "$GITEA_REGISTRY_USER" --password-stdin
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
+          for image in "$gitea_image" "$GHCR_IMAGE"; do
+            for tag in "${tags[@]}"; do
+              docker tag ipquail-go:release "$image:$tag"
+              docker push "$image:$tag"
+            done
+          done

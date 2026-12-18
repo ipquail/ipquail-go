@@ -1,5 +1,26 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Gitea Actions is now the only CI and release system. GitHub workflows and
+  Dependabot are removed; the GitHub release and GHCR image are published from
+  the Gitea release workflow. Renovate configuration replaces Dependabot.
+- Service images are published for Linux AMD64 only (no ARM64 image). Image
+  names and tag formats are unchanged; `X.Y`, `X` and `latest` now only move forward.
+- Require Go 1.27.5.
+- The release no longer commits web dependency reference updates to the default
+  branch; CI now fails when `ipquail/public/index.html` is stale instead.
+
+### Added
+
+- `ipquail-go --version` reports version, commit, build date and Go toolchain.
+  Release, container and Makefile builds now stamp this information.
+- CI runs govulncheck (pinned) and the container smoke test is now
+  `scripts/container-smoke.sh`.
+- Release archives continue to ship with SHA-256 `checksums.txt`.
+
 ## [1.6.0] - 2026-12-12
 
 ### Security

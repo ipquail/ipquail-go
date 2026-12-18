@@ -7,7 +7,7 @@ third-party Go dependencies.
 
 ## Quick start
 
-Requires Go 1.27.5 or newer.
+Requires Go 1.27.5 or newer. See [INSTALL.md](INSTALL.md), [DEVELOPING.md](DEVELOPING.md) and [AGENTS.md](AGENTS.md).
 
 ```sh
 go build -o ipquail-go ./ipquail

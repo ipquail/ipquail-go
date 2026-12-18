@@ -1,32 +1,98 @@
 # Gitea Actions
 
-The workflows mirror the GitHub CI and release jobs. CI runs on branch pushes
-and pull requests. A `v*` tag validates the project, publishes a Gitea release
-with GoReleaser, updates web dependency references on the default branch, and
-publishes multi-platform images to the Gitea container registry.
-New CI runs cancel earlier runs for the same branch or pull request. This
-requires Gitea 1.26 or later; older versions ignore workflow concurrency.
+Gitea is authoritative for source, CI, releases and packaging. GitHub
+(`ipquail/ipquail-go`) is a passive code mirror and the public distribution
+endpoint: it has no workflows or Dependabot, and everything published there is
+pushed by the Gitea release workflow.
 
-Enable repository Actions and provide a `debian-13` runner with permission to
-install Debian packages and access to a Docker daemon. The container jobs install
-the Docker CLI; the release job sets up Buildx and QEMU. The runner must be able
-to download the pinned GitHub actions and the Go and Node versions specified by
-this repository.
+## Runner
 
-The release and branch-update jobs use the built-in `GITEA_TOKEN`; its effective
-permissions must allow writing releases and pushing to the default branch,
-including under any branch protection rules. Gitea's job token cannot publish
-container packages, so configure these repository Actions secrets:
+Enable repository Actions and provide a `debian-13` runner with root (it
+installs Debian packages), a Docker daemon, and access to download the pinned
+actions from GitHub plus the Go, Node.js and GoReleaser versions this repository
+selects (`go.mod`, `.nvmrc`, workflow `version:` inputs). Job-level `permissions` may not be enforced by older Gitea versions. CI concurrency
+cancellation needs Gitea 1.26 or later; older versions ignore it.
 
-- `REGISTRY_USERNAME`: the username of an account allowed to publish packages
-  for the repository owner.
-- `REGISTRY_TOKEN`: that account's personal access token with package write
-  permission.
+## CI (`workflows/ci.yml`)
 
-The image is published as `<Gitea host>/<owner>/<repository>`, with the same
-version and `latest` tags as the GitHub release. Gitea must permit `.tar.gz`
-and `.txt` release attachments for the archive and checksums.
+Runs on branch pushes and pull requests, cancelling superseded runs, with
+read-only permissions and no persisted checkout credentials. One job builds the
+web assets and then runs `make verify` (gofmt, `go mod tidy -diff`),
+`go build ./...`, `make vet`, `make race`, `make govulncheck` (pinned
+govulncheck, not a module dependency), `goreleaser check`, a `linux/amd64`
+container build and `scripts/container-smoke.sh`.
 
-GitHub Dependabot's configuration is GitHub-specific. Gitea dependency update
-pull requests require a separately configured service such as Renovate; copying
-`.github/dependabot.yml` here does not enable them.
+## Release (`workflows/release.yml`)
+
+Pushing a `vMAJOR.MINOR.PATCH[-prerelease]` tag whose commit is reachable from
+`main` runs these jobs:
+
+1. `release`: validates (`make verify vet race govulncheck`), then GoReleaser
+   builds the linux/amd64 archive and `checksums.txt` (SHA-256) and publishes
+   the Gitea release (`.goreleaser.yaml`, `force_token: gitea`).
+2. `github-release`: downloads the Gitea release assets and verifies them against
+   `checksums.txt` (which also proves the Gitea release is complete), uploads
+   them to a **draft** GitHub release, downloads what GitHub holds and compares
+   names and SHA-256, then publishes the draft. It never rebuilds anything. The
+   GitHub tag, if it exists (lightweight or annotated), must resolve to the
+   commit the Gitea tag points to; on a mismatch the job fails. It never creates
+   or moves a tag itself except by publishing the draft at that commit.
+3. `image`: builds one `linux/amd64` image (verified with `docker image
+   inspect`), runs the smoke test, then pushes it to the Gitea registry and
+   `ghcr.io/ipquail/ipquail-go`. Every release gets `X.Y.Z`. A stable release
+   also gets `X.Y`, `X` and `latest`, but only where it is the highest stable
+   release in that minor line, major line, or overall, judged from the
+   repository's `vX.Y.Z` tags. Prereleases get `X.Y.Z` only.
+
+The workflow never writes to a branch. The jobs after `release` are independent:
+if one fails, the Gitea release already exists. Fix the cause and re-run the
+failed job only.
+
+### Retries
+
+- **GitHub release:** a re-run resumes an unpublished draft (re-uploading with
+  `--clobber`) or re-verifies an already published release by SHA-256 against the
+  Gitea assets. It fails, rather than reporting success, if assets are missing,
+  extra or different, or if the GitHub tag points at another commit. After a
+  content mismatch, delete the GitHub release (not the tag) and re-run; after a
+  tag mismatch, resolve the tag manually, since automation never moves tags.
+- **Gitea release:** GoReleaser fails if an asset already exists, so a re-run
+  after a partial upload fails loudly. Delete the incomplete Gitea release (not
+  the tag) and re-run the workflow. The `github-release` job also refuses to
+  copy a release whose archive or `checksums.txt` is missing.
+- **Images:** a re-run rebuilds the image from the same commit and pushes it
+  again. The rebuilt image is functionally equivalent but not guaranteed to be
+  byte-identical (for example, the creation timestamp label differs), and it
+  replaces the existing `X.Y.Z` tag. The alias rule above stops an older
+  release's re-run from moving `X.Y`, `X` or `latest` backwards. Pin deployments
+  by digest if you need an immutable reference.
+
+### Web asset references
+
+`ipquail/public/index.html` names the installed Bootstrap and jQuery versions.
+When Renovate updates `package.json`/`package-lock.json`, the update pull request
+must also include the result of `npm ci && npm run build`. CI (`make web-check`)
+and the release job fail if `index.html` is stale, so this is caught on the pull
+request instead of by a post-release commit to `main`.
+
+## Secrets
+
+Configure these repository (or organization) Actions secrets; values are never
+stored in the repository:
+
+| Secret | Used for |
+| --- | --- |
+| (built in) `GITEA_TOKEN` | Provided by Gitea per job; nothing to configure. The `release` job needs repository contents write (create the release and upload assets); other jobs only read. It never pushes to a branch, so no branch-protection bypass is needed. |
+| `REGISTRY_USERNAME`, `REGISTRY_TOKEN` | Gitea container registry: an account and personal access token with package write access for the owner. The job token cannot publish packages. |
+| `GH_RELEASE_TOKEN` | GitHub token (fine-grained, `Contents: write` on `ipquail/ipquail-go`) for the GitHub release. |
+| `GHCR_USERNAME`, `GHCR_TOKEN` | GitHub account and personal access token (classic, `write:packages`) for `ghcr.io/ipquail/ipquail-go`. |
+
+Gitea must permit `.tar.gz` and `.txt` release attachments. Restrict release tag
+creation and protect `main` in Gitea. The workflows' repository-level settings
+(`GITHUB_MIRROR_REPO`, `GHCR_IMAGE` in `release.yml`) name the GitHub targets.
+
+## Dependencies
+
+Renovate (`renovate.json`) updates Go, the Dockerfile builder, workflow actions,
+npm and the annotated tool versions. It runs from a separately operated Renovate
+instance; this repository only holds its configuration.

@@ -1,5 +1,5 @@
 .git
-.github
+.gitea
 .gitignore
 .goreleaser.yaml
 .agents

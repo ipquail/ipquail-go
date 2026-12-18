@@ -1,0 +1,80 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard"
+  ],
+  "timezone": "UTC",
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "automerge": false,
+  "platformAutomerge": false,
+  "rebaseWhen": "conflicted",
+  "ignoreUnstable": true,
+  "pinDigests": true,
+  "enabledManagers": [
+    "gomod",
+    "dockerfile",
+    "github-actions",
+    "npm",
+    "nvm",
+    "custom.regex"
+  ],
+  "major": {
+    "dependencyDashboardApproval": true
+  },
+  "customManagers": [
+    {
+      "description": "Tool and image versions annotated with a '# renovate:' comment (Makefile, workflows, scripts).",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^Makefile$/",
+        "/^\\.gitea/workflows/.+\\.ya?ml$/",
+        "/^scripts/.+\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>(?!docker)[a-z-]+) depName=(?<depName>\\S+)\\n[^\\n]*?[:=] ?\"?(?<currentValue>[^\"\\s@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\"?\\s*\\n",
+        "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[^\\n]*?\"\\k<depName>:(?<currentValue>[^\"\\s@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\""
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Move the go directive and the Dockerfile builder together.",
+      "matchDatasources": [
+        "golang-version",
+        "docker"
+      ],
+      "matchDepNames": [
+        "go",
+        "golang"
+      ],
+      "groupName": "go toolchain",
+      "groupSlug": "go-toolchain"
+    },
+    {
+      "description": "Pin workflow actions by commit digest and update them together.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "pinDigests": true,
+      "groupName": "workflow actions",
+      "groupSlug": "workflow-actions"
+    },
+    {
+      "description": "Frontend dependencies are pinned exactly; group minor and patch updates.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "npm minor and patch",
+      "groupSlug": "npm-minor-patch"
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "enabled": true
+  }
+}

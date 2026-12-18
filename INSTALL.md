@@ -15,6 +15,16 @@ go build -o ipquail-go ./ipquail
 ./ipquail-go
 ```
 
+`./ipquail-go --version` prints the version, commit, build date and Go
+toolchain. Builds from `make build`, release archives and release images carry
+the release or `git describe` version; a plain `go build` reports `dev` plus
+the VCS revision the Go toolchain embeds.
+
+Release archives (`ipquail-go_<version>_linux_amd64.tar.gz`, linux/amd64) are
+attached to the Gitea release and mirrored to the GitHub release together with
+`checksums.txt`. Verify one with `sha256sum --check --ignore-missing
+checksums.txt`.
+
 The backend listens on port 3000. It provides `/ip`, `/ptr`, `/asn`, `/api/`,
 `/health`, and `/metrics`. `/health` is intended for local monitoring and
 `/metrics` should be limited to trusted monitoring clients.

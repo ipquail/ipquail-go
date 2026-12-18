@@ -1,6 +1,20 @@
+# GoReleaser (Community Edition) builds the release archives and checksums and
+# publishes the Gitea release. It is run only from .gitea/workflows/release.yml.
+# The GitHub release and the container images are published by that workflow
+# from the archives and image it builds; see AGENTS.md.
+#
+#   goreleaser check                         validate this file
+#   goreleaser release --snapshot --clean    local build, publishes nothing
 version: 2
 
 project_name: ipquail-go
+
+# Publish to Gitea. The URLs come from the Gitea Actions environment and are
+# only read when a real release is published.
+force_token: gitea
+gitea_urls:
+  api: '{{ .Env.GITEA_API_URL }}'
+  download: '{{ .Env.GITEA_SERVER_URL }}'
 
 before:
   hooks:
@@ -14,8 +28,12 @@ builds:
       - CGO_ENABLED=0
     flags:
       - -trimpath
+    mod_timestamp: "{{ .CommitTimestamp }}"
     ldflags:
-      - -s -w -X main.version={{ .Tag }} -X main.commit={{ .Commit }}
+      - -s -w
+      - -X ipquail/internal/version.Version={{ .Version }}
+      - -X ipquail/internal/version.Commit={{ .ShortCommit }}
+      - -X ipquail/internal/version.Date={{ .Date }}
     goos:
       - linux
     goarch:
@@ -32,6 +50,11 @@ archives:
 
 checksum:
   name_template: checksums.txt
+  algorithm: sha256
+
+release:
+  # vX.Y.Z-rc.1 and similar are published as prereleases.
+  prerelease: auto
 
 changelog:
   sort: asc

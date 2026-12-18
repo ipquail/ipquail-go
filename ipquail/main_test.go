@@ -560,11 +560,11 @@ func TestCheckHealth(t *testing.T) {
 
 func TestRun(t *testing.T) {
 	t.Run("healthcheck mode", func(t *testing.T) {
-		var stderr bytes.Buffer
+		var stdout, stderr bytes.Buffer
 		healthChecked := false
 		serverStarted := false
 
-		exitCode := run([]string{"--healthcheck"}, &stderr, func() error {
+		exitCode := run([]string{"--healthcheck"}, &stdout, &stderr, func() error {
 			healthChecked = true
 			return nil
 		}, func() error {
@@ -584,11 +584,11 @@ func TestRun(t *testing.T) {
 	})
 
 	t.Run("default mode", func(t *testing.T) {
-		var stderr bytes.Buffer
+		var stdout, stderr bytes.Buffer
 		healthChecked := false
 		serverStarted := false
 
-		exitCode := run(nil, &stderr, func() error {
+		exitCode := run(nil, &stdout, &stderr, func() error {
 			healthChecked = true
 			return nil
 		}, func() error {
@@ -608,8 +608,8 @@ func TestRun(t *testing.T) {
 	})
 
 	t.Run("healthcheck failure", func(t *testing.T) {
-		var stderr bytes.Buffer
-		exitCode := run([]string{"--healthcheck"}, &stderr, func() error {
+		var stdout, stderr bytes.Buffer
+		exitCode := run([]string{"--healthcheck"}, &stdout, &stderr, func() error {
 			return errors.New("connection refused")
 		}, func() error {
 			t.Fatal("server started in healthcheck mode")
@@ -621,6 +621,24 @@ func TestRun(t *testing.T) {
 		}
 		if got := stderr.String(); !strings.Contains(got, "health check failed: connection refused") {
 			t.Errorf("stderr = %q, want health check error", got)
+		}
+	})
+
+	t.Run("version", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		exitCode := run([]string{"--version"}, &stdout, &stderr, func() error {
+			t.Fatal("health check ran in version mode")
+			return nil
+		}, func() error {
+			t.Fatal("server started in version mode")
+			return nil
+		})
+
+		if exitCode != 0 {
+			t.Errorf("exit code = %d, want 0; stderr = %q", exitCode, stderr.String())
+		}
+		if got := stdout.String(); !strings.HasPrefix(got, "ipquail-go ") || !strings.Contains(got, "commit: ") {
+			t.Errorf("stdout = %q, want version report", got)
 		}
 	})
 }
