@@ -37,6 +37,12 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      - name: Install tools
+        # jq: scripts/test-github-release.sh; docker-cli: container build and smoke test.
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends docker-cli jq
+
       - name: Build web assets and check index.html references
         run: |
           npm ci
@@ -70,11 +76,6 @@ jobs:
           # renovate: datasource=github-releases depName=goreleaser/goreleaser
           version: v2.20.6
           args: check
-
-      - name: Install Docker CLI
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends docker-cli
 
       - name: Build container image (linux/amd64)
         run: docker build --platform linux/amd64 -t ipquail-go:ci .

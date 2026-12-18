@@ -19,6 +19,10 @@ set -euo pipefail
 # Make command substitutions fail like the commands inside them.
 shopt -s inherit_errexit
 
+for tool in gh curl jq sha256sum diff sort mktemp; do
+  command -v "$tool" > /dev/null || { echo "Required tool not found: $tool" >&2; exit 1; }
+done
+
 : "${TAG:?TAG is not set}" "${COMMIT:?tagged commit was not resolved}"
 : "${GITEA_API:?GITEA_API is not set}" "${GITEA_REPO:?GITEA_REPO is not set}"
 repo="${GITHUB_MIRROR_REPO:-ipquail/ipquail-go}"

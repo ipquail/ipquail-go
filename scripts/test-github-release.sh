@@ -7,6 +7,12 @@
 #   scripts/test-github-release.sh
 set -uo pipefail
 
+# Fail at once if a tool is missing: without jq or sha256sum the script under test
+# fails for the wrong reason, which would make every negative case look like a pass.
+for tool in jq sha256sum diff sort awk cut sed grep tr cp mktemp; do
+  command -v "$tool" > /dev/null || { echo "Required tool not found: $tool" >&2; exit 1; }
+done
+
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$here/publish-github-release.sh"
 root="$(mktemp -d)"
