@@ -2,7 +2,7 @@
 
 ## Requirements
 
-The Go backend requires Go 1.27.3 or newer and has no third-party Go module
+The Go backend requires Go 1.27.5 or newer and has no third-party Go module
 dependencies. The static website is served separately from `ipquail/public`.
 To rebuild its vendored Bootstrap and jQuery assets, see [DEVELOPING.md](DEVELOPING.md).
 

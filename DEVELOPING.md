@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Go 1.27.3 or newer
+- Go 1.27.5 or newer
 - Node.js 24.x and npm, if rebuilding the static website assets
 - `nvm` by default for the Makefile's frontend targets (`NVM_DIR` can be overridden)
 

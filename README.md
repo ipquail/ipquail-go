@@ -7,7 +7,7 @@ third-party Go dependencies.
 
 ## Quick start
 
-Requires Go 1.27.3 or newer.
+Requires Go 1.27.5 or newer.
 
 ```sh
 go build -o ipquail-go ./ipquail
