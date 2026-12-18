@@ -33,8 +33,8 @@
         "/^scripts/.+\\.sh$/"
       ],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>(?!docker)[a-z-]+) depName=(?<depName>\\S+)\\n[^\\n]*?[:=] ?\"?(?<currentValue>[^\"\\s@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\"?\\s*\\n",
-        "# renovate: datasource=(?<datasource>docker) depName=(?<depName>\\S+)\\n[^\\n]*?\"\\k<depName>:(?<currentValue>[^\"\\s@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\""
+        "# renovate: datasource=(?<datasource>go|golang-version|node-version|npm|pypi|github-(?:releases|tags|release-attachments)|gitea-(?:releases|tags)) depName=(?<depName>\\S+)\\n[^\\n]*?[:=] ?\"?(?<currentValue>[^\"\\s@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\"?\\s*\\n",
+        "# renovate: datasource=(?<datasource>docker) depName=\\S+\\n[^\\n]*?\"(?<depName>[a-z0-9][a-z0-9._/-]*):(?<currentValue>[^\"\\s@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\""
       ]
     }
   ],
