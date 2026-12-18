@@ -15,19 +15,20 @@ backend. The nginx examples restrict `/metrics` to loopback clients.
 docker build -t ipquail-go .
 ```
 
-The final image is based on `scratch` and contains only the statically built
-`ipquail-go` binary. Docker configures it to run as the
-unprivileged UID/GID `65532:65532`; no account database, shell, package
-manager, setuid program, or runtime privilege switch is needed. It declares
-container port 3000. The application has no runtime filesystem writes, so no
-volumes or writable temporary paths are required.
+The final image uses the digest-pinned Distroless static runtime and contains
+the statically built `ipquail-go` binary and the runtime's CA trust store. It
+runs as UID/GID `65532:65532`, declares container port 3000, and has no shell,
+package manager, setuid program, or runtime privilege switch. The application
+has no runtime filesystem writes, so no volumes or writable temporary paths
+are required.
 
 The image defaults to non-root execution. The Compose examples add
 runtime controls: all capabilities dropped, privilege escalation disabled,
 and a read-only root filesystem. The application needs no Linux capabilities.
 The backend makes no outbound TLS connections: it uses standard DNS lookups
 for ASN and reverse DNS data, and TLS terminates at the frontend proxy. The
-runtime image therefore needs no CA certificate bundle.
+CA bundle is included by Distroless for standard certificate verification if
+outbound TLS support is added later.
 
 ## Run behind nginx
 
@@ -107,9 +108,9 @@ docker compose ps
 ## Upgrading
 
 This release keeps UID/GID `65532:65532` and container port 3000, so existing
-deployments do not need ownership or port migrations. The runtime image changes
-from Alpine to `scratch` and no longer includes a shell or other command-line
-tools; `docker exec ... sh` and shell-based debugging are unavailable. If a
+deployments do not need ownership or port migrations. The runtime image uses
+Distroless and has no shell or other command-line tools; `docker exec ... sh`
+and shell-based debugging are unavailable. If a
 deployment overrides `user`, ensure it can read and execute the binary and
 does not rely on writing inside the image. The application requires no
 writable path. The main Compose example now drops all capabilities; the
@@ -183,3 +184,6 @@ change its visibility to public if anonymous pulls are required.
 
 `docker build` accepts `VERSION`, `REVISION` and `CREATED` build arguments that
 `ipquail-go --version` reports; `make docker` supplies them.
+
+For the release image build, binary checks, and recovery steps after an image
+job failure, see [PACKAGING.md](PACKAGING.md).

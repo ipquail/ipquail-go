@@ -1,7 +1,8 @@
 # Gitea is authoritative for releases. A v* tag:
 #   1. validates the project and publishes the Gitea release (GoReleaser);
 #   2. copies that release, unchanged and checksum-verified, to GitHub;
-#   3. builds one linux/amd64 image and pushes it to the Gitea registry and GHCR.
+#   3. builds one linux/amd64 image from the verified GoReleaser binary and
+#      pushes it to the Gitea registry and GHCR.
 # The workflow never writes to a branch.
 # Nothing else publishes to GitHub or GHCR. See AGENTS.md and .gitea/GITEA.md.
 name: Release
@@ -150,7 +151,16 @@ jobs:
       - name: Install Docker CLI
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends docker-cli
+          apt-get install -y --no-install-recommends ca-certificates curl docker-buildx docker-cli jq
+
+      - name: Download and verify GoReleaser AMD64 binary
+        env:
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ needs.release.outputs.commit }}
+          GITEA_API: ${{ gitea.api_url }}
+          GITEA_REPO: ${{ gitea.repository }}
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+        run: scripts/fetch-release-binary.sh
 
       - name: Build and smoke test linux/amd64 image
         env:
@@ -160,13 +170,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker build --platform linux/amd64 \
+          DOCKER_BUILDKIT=1 docker buildx build --load --platform linux/amd64 \
+            --target release-image \
             --build-arg "VERSION=$TAG" \
             --build-arg "REVISION=$COMMIT" \
             --build-arg "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --label "org.opencontainers.image.source=$SOURCE_URL" \
             --tag ipquail-go:release .
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' ipquail-go:release)" = linux/amd64
+          scripts/verify-container-binary.sh ipquail-go:release container-binary/ipquail-go
           scripts/container-smoke.sh ipquail-go:release
 
       - name: Push image

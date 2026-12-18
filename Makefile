@@ -14,7 +14,7 @@ CREATED ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 VERSION_PKG := ipquail/internal/version
 LDFLAGS := -X $(VERSION_PKG).Version=$(VERSION) -X $(VERSION_PKG).Commit=$(REVISION) -X $(VERSION_PKG).Date=$(CREATED)
 
-.PHONY: all build run test race fmt vet verify govulncheck docker release-check release-tags-check github-release-check snapshot web web-install web-deploy web-check clean
+.PHONY: all build run test race fmt vet verify govulncheck docker release-check release-tags-check release-binary-check github-release-check snapshot web web-install web-deploy web-check clean
 
 all: build
 
@@ -81,6 +81,10 @@ release-check:
 # Offline test of release tag selection (git only; TEST_GORELEASER=1 adds GoReleaser).
 release-tags-check:
 	scripts/test-release-tags.sh
+
+# Offline regression suite for release archive and executable identity checks.
+release-binary-check:
+	scripts/test-fetch-release-binary.sh
 
 # Offline test of scripts/publish-github-release.sh with stub gh and curl.
 github-release-check:

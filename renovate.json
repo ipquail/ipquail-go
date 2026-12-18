@@ -40,6 +40,16 @@
   ],
   "packageRules": [
     {
+      "description": "Keep GitHub release tools on upstream version tags rather than commit digests.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDatasources": [
+        "github-releases"
+      ],
+      "pinDigests": false
+    },
+    {
       "description": "Move the go directive and the Dockerfile builder together.",
       "matchDatasources": [
         "golang-version",

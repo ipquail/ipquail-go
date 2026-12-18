@@ -3,8 +3,10 @@ name: CI
 on:
   push:
     branches:
-      - "**"
+      - main
   pull_request:
+    branches:
+      - main
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -38,10 +40,10 @@ jobs:
           cache: npm
 
       - name: Install tools
-        # jq: scripts/test-github-release.sh; docker-cli: container build and smoke test.
+        # jq: release binary and GitHub release regressions; docker-cli: image build and smoke test.
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends docker-cli jq
+          apt-get install -y --no-install-recommends docker-buildx docker-cli jq
 
       - name: Build web assets and check index.html references
         run: |
@@ -69,6 +71,9 @@ jobs:
       - name: Check GitHub release publication script
         run: make github-release-check
 
+      - name: Check GoReleaser binary consumption
+        run: make release-binary-check
+
       - name: Check GoReleaser configuration
         uses: https://github.com/goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -78,7 +83,7 @@ jobs:
           args: check
 
       - name: Build container image (linux/amd64)
-        run: docker build --platform linux/amd64 -t ipquail-go:ci .
+        run: DOCKER_BUILDKIT=1 docker buildx build --load --platform linux/amd64 -t ipquail-go:ci .
 
       - name: Smoke test hardened container
         run: scripts/container-smoke.sh ipquail-go:ci

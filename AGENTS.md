@@ -61,8 +61,11 @@ the Gitea release workflow only. Never add GitHub Actions or Dependabot.
 
 - Service images are linux/amd64 only. The release workflow enforces it with
   `--platform linux/amd64`; the Dockerfile itself is not restricted.
-- Base images are pinned by digest (Dockerfile builder, smoke-test curl image).
-  Keep the `scratch` runtime, UID/GID 65532, port 3000 and healthcheck.
+- Base images are pinned by digest (Dockerfile builder, Distroless runtime,
+  smoke-test curl image). Keep the Distroless static runtime, UID/GID 65532,
+  port 3000 and healthcheck.
+- Routine container builds compile checked-out source; release images consume
+  the checksum- and commit-verified AMD64 binary from the GoReleaser archive.
 - Image tags: `X.Y.Z` always; `X.Y`, `X` and `latest` only when that stable
   release is the highest in its minor line, major line or overall (prereleases:
   `X.Y.Z` only). Same names on both registries. Tags are mutable; a re-run
