@@ -8,7 +8,7 @@ set -euo pipefail
 
 image="${1:?usage: container-smoke.sh <image>}"
 # renovate: datasource=docker depName=curlimages/curl
-CURL_IMAGE="curlimages/curl:8.12.1@sha256:94e9e444bcba979c2ea12e27ae39bee4cd10bc7041a472c4727a558e213744e6"
+CURL_IMAGE="curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
 
 app=ipquail-go-smoke
 probe_name=ipquail-go-smoke-probe
