@@ -87,7 +87,7 @@ jobs:
         with:
           distribution: goreleaser
           # renovate: datasource=github-releases depName=goreleaser/goreleaser
-          version: v2.20.6
+          version: v2.20.7
           args: release --clean
         env:
           GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
