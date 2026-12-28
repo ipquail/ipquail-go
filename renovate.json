@@ -72,6 +72,13 @@
       "groupSlug": "workflow-actions"
     },
     {
+      "description": "Action version inputs are plain versions and cannot carry a digest.",
+      "matchManagers": ["github-actions"],
+      "matchDatasources": ["github-releases"],
+      "matchDepTypes": ["uses-with"],
+      "pinDigests": false
+    },
+    {
       "description": "Frontend dependencies are pinned exactly; group minor and patch updates.",
       "matchManagers": [
         "npm"
