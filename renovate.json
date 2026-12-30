@@ -1,17 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended",
-    ":dependencyDashboard"
-  ],
-  "timezone": "UTC",
-  "minimumReleaseAge": "3 days",
-  "minimumReleaseAgeBehaviour": "timestamp-optional",
-  "automerge": false,
-  "platformAutomerge": false,
-  "rebaseWhen": "conflicted",
-  "ignoreUnstable": true,
-  "pinDigests": true,
+  "extends": ["local>HextetSystems/renovate-config#v1.0.2"],
   "enabledManagers": [
     "gomod",
     "dockerfile",
@@ -20,9 +9,6 @@
     "nvm",
     "custom.regex"
   ],
-  "major": {
-    "dependencyDashboardApproval": true
-  },
   "customManagers": [
     {
       "description": "Tool and image versions annotated with a '# renovate:' comment (Makefile, workflows, scripts).",
@@ -40,16 +26,6 @@
   ],
   "packageRules": [
     {
-      "description": "Keep GitHub release tools on upstream version tags rather than commit digests.",
-      "matchManagers": [
-        "custom.regex"
-      ],
-      "matchDatasources": [
-        "github-releases"
-      ],
-      "pinDigests": false
-    },
-    {
       "description": "Move the go directive and the Dockerfile builder together.",
       "matchDatasources": [
         "golang-version",
@@ -63,20 +39,12 @@
       "groupSlug": "go-toolchain"
     },
     {
-      "description": "Pin workflow actions by commit digest and update them together.",
+      "description": "Update workflow actions together. The shared preset keeps them pinned by commit.",
       "matchManagers": [
         "github-actions"
       ],
-      "pinDigests": true,
       "groupName": "workflow actions",
       "groupSlug": "workflow-actions"
-    },
-    {
-      "description": "Action version inputs are plain versions and cannot carry a digest.",
-      "matchManagers": ["github-actions"],
-      "matchDatasources": ["github-releases"],
-      "matchDepTypes": ["uses-with"],
-      "pinDigests": false
     },
     {
       "description": "Frontend dependencies are pinned exactly; group minor and patch updates.",
@@ -90,8 +58,5 @@
       "groupName": "npm minor and patch",
       "groupSlug": "npm-minor-patch"
     }
-  ],
-  "vulnerabilityAlerts": {
-    "enabled": true
-  }
+  ]
 }
